@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 import javax.ws.rs.client.ClientBuilder;
 import javax.ws.rs.client.WebTarget;
 
-import binance.futures.model.AccountInfo;
+import binance.futures.model.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,9 +30,6 @@ import binance.futures.enums.PositionMode;
 import binance.futures.enums.PositionSide;
 import binance.futures.enums.TimeInForce;
 import binance.futures.enums.WorkingType;
-import binance.futures.model.AccountBalance;
-import binance.futures.model.Order;
-import binance.futures.model.PositionRisk;
 
 public class SignedClient {
 	private String apiKey;
@@ -121,6 +118,51 @@ public class SignedClient {
 		});
 
 		return lst;
+	}
+
+	public List<SymbolConfig> getSymbolConfig() throws Exception {
+		return getSymbolConfig(null);
+	}
+
+	public List<SymbolConfig> getSymbolConfig(String symbol) throws Exception {
+		final String path = "/fapi/v1/symbolConfig";
+
+		String recvWindow = Long.toString(60_000L);
+		String timestamp = Long.toString(System.currentTimeMillis());
+
+		WebTarget target = ClientBuilder.newClient()
+				.target(ApiConstants.BASE_URL)
+				.path(path)
+				.queryParam("recvWindow", recvWindow)
+				.queryParam("timestamp", timestamp);
+
+		if (symbol != null) {
+			target = target.queryParam("symbol", symbol);
+		}
+
+		String signature = Signer.createSignature(apiKey, secretKey, target.getUri().getQuery());
+		URI uri = target.queryParam("signature", signature).getUri();
+
+		HttpClient httpClient = HttpClient.newBuilder().build();
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(uri)
+				.header("X-MBX-APIKEY", apiKey)
+				.GET()
+				.build();
+
+		HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
+
+		if (response.statusCode() != 200) {
+			ResponseStatus responseStatus = ResponseStatus.from(response.body());
+			throw new BinanceException(responseStatus.getCode(), responseStatus.getMsg());
+		}
+
+		String jsonString = response.body();
+		ObjectMapper mapper = new ObjectMapper();
+		mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+		return mapper.readValue(jsonString, new TypeReference<>() {
+    });
 	}
 
 	public List<Order> getOpenOrders() throws Exception {
